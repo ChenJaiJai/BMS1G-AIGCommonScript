@@ -30,6 +30,7 @@ CCEffect %{
         alphaThreshold: { value: 0.5 }
         u_rgbFrame: { value: [0.0, 0.0, 0.5, 1.0], editor: { displayName: RGB 區域 (xywh 0~1) } }
         u_alphaFrame: { value: [0.5, 0.0, 0.5, 1.0], editor: { displayName: Alpha 區域 (xywh 0~1) } }
+        u_texSize: { value: [0.0, 0.0, 0.0, 0.0], editor: { displayName: 貼圖像素尺寸 (xy)，由程式寫入 } }
 }%
 
 CCProgram yyeva-vs %{
@@ -83,6 +84,7 @@ CCProgram yyeva-fs %{
   uniform Constant {
     vec4 u_rgbFrame;
     vec4 u_alphaFrame;
+    vec4 u_texSize;
   };
 
   #if USE_TEXTURE
@@ -98,6 +100,15 @@ CCProgram yyeva-fs %{
       // display UV (0~1) → 貼圖空間 UV
       vec2 rgbUV = u_rgbFrame.xy + uv0 * u_rgbFrame.zw;
       vec2 alphaUV = u_alphaFrame.xy + uv0 * u_alphaFrame.zw;
+
+      // 往各自區域內縮半個像素：線性過濾不會跨過 RGB / Alpha 交界，避免左右邊緣混色出現黑線。
+      // 不用 textureSize（GLSL ES 1.00 / WebGL1 備援版本沒有，會編譯失敗），改由程式寫入 u_texSize。
+      // u_texSize 未設定（0）時略過內縮。
+      if (u_texSize.x > 0.0 && u_texSize.y > 0.0) {
+        vec2 halfTexel = 0.5 / u_texSize.xy;
+        rgbUV = clamp(rgbUV, u_rgbFrame.xy + halfTexel, u_rgbFrame.xy + u_rgbFrame.zw - halfTexel);
+        alphaUV = clamp(alphaUV, u_alphaFrame.xy + halfTexel, u_alphaFrame.xy + u_alphaFrame.zw - halfTexel);
+      }
 
       vec3 rgb = texture(cc_spriteTexture, rgbUV).rgb;
       float alpha = texture(cc_spriteTexture, alphaUV).r;

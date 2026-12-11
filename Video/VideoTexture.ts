@@ -17,7 +17,10 @@ export class VideoTexture {
     private _spriteFrame: SpriteFrame | null = null;
     private _canvas: HTMLCanvasElement | null = null;
     private _ctx: CanvasRenderingContext2D | null = null;
+    /** 畫面顯示尺寸（MP4 為單邊 RGB 區寬度）；供呼叫端設定節點大小。 */
     private _w = 0;
+    /** 貼圖／canvas 實際寬度（MP4 為影片原寬，含 RGB + Alpha 兩半）。 */
+    private _texW = 0;
     private _h = 0;
 
     /** 切 clip 過渡專用；與播放貼圖分開，避免 updateFromVideo 覆寫正在顯示的最後一幀。 */
@@ -38,6 +41,11 @@ export class VideoTexture {
         return this._h;
     }
 
+    /** 貼圖／canvas 實際寬度（MP4 為影片原寬，含 RGB + Alpha）；供 shader 的 u_texSize 使用。 */
+    get textureWidth(): number {
+        return this._texW;
+    }
+
     /**
      * 用當前 video 幀更新貼圖。
      * @param video 來源 video；切換 clip 過程中 VideoPlayer.nativeVideo 可能為 null，視同「尚未就緒」回 false
@@ -53,14 +61,16 @@ export class VideoTexture {
 
         const vw = isMP4 ? video.videoWidth / 2 : video.videoWidth;
         const vh = video.videoHeight;
-        const recreated = this._ensureLive(vw, vh);
+        // 貼圖保持影片原寬，不可壓成半寬，否則 RGB 與 Alpha 交界在線性過濾下會互相混色，左右出現黑線。
+        const texW = video.videoWidth;
+        const recreated = this._ensureLive(vw, vh, texW);
         if (!this._ctx || !this._texture || !this._canvas) {
             return false;
         }
 
         // clearRect 防止影片 alpha 帶來的上一幀殘影。
-        this._ctx.clearRect(0, 0, this._w, this._h);
-        this._ctx.drawImage(video, 0, 0, this._w, this._h);
+        this._ctx.clearRect(0, 0, this._texW, this._h);
+        this._ctx.drawImage(video, 0, 0, this._texW, this._h);
         this._texture.uploadData(this._canvas, 0);
         return recreated;
     }
@@ -73,8 +83,8 @@ export class VideoTexture {
      * 回傳物件由本 class 持有，呼叫端只可綁／解綁 Sprite，不可 destroy。
      */
     cloneCurrentFrame(): SpriteFrame | null {
-        if (!this._canvas || this._w < 1 || this._h < 1) return null;
-        if (!this._ensureHold(this._w, this._h) || !this._holdTexture || !this._holdSpriteFrame) {
+        if (!this._canvas || this._texW < 1 || this._h < 1) return null;
+        if (!this._ensureHold(this._texW, this._h) || !this._holdTexture || !this._holdSpriteFrame) {
             return null;
         }
         this._holdTexture.uploadData(this._canvas, 0);
@@ -92,6 +102,7 @@ export class VideoTexture {
             this._canvas.width = this._canvas.height = 0;
         }
         this._w = 0;
+        this._texW = 0;
         this._h = 0;
     }
 
@@ -106,33 +117,34 @@ export class VideoTexture {
     }
 
     /** @returns 是否首次建立或尺寸變更（呼叫端需重綁 Sprite） */
-    private _ensureLive(w: number, h: number): boolean {
+    private _ensureLive(w: number, h: number, texW: number): boolean {
         if (!this._ensureCanvas()) {
             return false;
         }
 
-        const sizeChanged = this._w !== w || this._h !== h;
+        const sizeChanged = this._w !== w || this._h !== h || this._texW !== texW;
         const needTexture = !this._texture || !this._spriteFrame;
         if (!sizeChanged && !needTexture) {
             return false;
         }
 
-        this._canvas!.width = w;
+        this._canvas!.width = texW;
         this._canvas!.height = h;
         this._w = w;
+        this._texW = texW;
         this._h = h;
 
         if (!this._texture) {
             this._texture = new Texture2D();
         }
-        this._texture.reset({ width: w, height: h });
+        this._texture.reset({ width: texW, height: h });
 
         if (!this._spriteFrame) {
             this._spriteFrame = new SpriteFrame();
             this._spriteFrame.packable = false;
         }
         this._spriteFrame.texture = this._texture;
-        this._spriteFrame.rect = new Rect(0, 0, w, h);
+        this._spriteFrame.rect = new Rect(0, 0, texW, h);
         return true;
     }
 
