@@ -13,7 +13,6 @@ class RemoteMng {
         options: RemoteLoadOptions = {},
     ): Promise<T> {
         const tryLoad = (path: string) => new Promise<T>((resolve, reject) => {
-            if (options.signal?.aborted) { reject(new Error('資源載入已取消')); return; }
             const loadOptions = options.reload ? { ext, reloadAsset: true, maxRetryCount: 0 } : { ext };
             assetManager.loadRemote<T>(path, loadOptions, (err, asset) => {
                 if (options.signal?.aborted) {
@@ -29,7 +28,16 @@ class RemoteMng {
                 resolve(asset);
             });
         });
+        return this.withFallback(url, defaultUrl, options, tryLoad);
+    }
 
+    private async withFallback<T>(
+        url: string,
+        defaultUrl: string | undefined,
+        options: RemoteLoadOptions,
+        tryLoad: (path: string) => Promise<T>,
+    ): Promise<T> {
+        if (options.signal?.aborted) throw new Error('資源載入已取消');
         try {
             return await tryLoad(url);
         } catch (error) {
@@ -53,24 +61,19 @@ class RemoteMng {
         }
     }
 
-    /**
-     * 影片 URL → VideoClip，並把 `_nativeUrl` 換成同源 blob。
-     * loadRemote 對影片通常只掛 https，直接播會 tainted canvas（WebM／MP4 都要進 canvas）。
-     * `ext` 依 URL 副檔名：`.webm` 或 `.mp4`。
-     */
+    /** Cocos Web 播放器讀取 clip.nativeUrl。直接用一次 fetch 建立 Blob URL，避免 loadRemote 先下載整檔。 */
     async loadVideoClip(url: string, defaultUrl?: string, options: RemoteLoadOptions = {}): Promise<VideoClip> {
         let clip: VideoClip | undefined;
         try {
-            const ext = this.videoExt(url);
-            clip = await this.load<VideoClip>(url, ext, defaultUrl, options);
-            const src = clip.nativeUrl || url;
-            if (src.startsWith('blob:')) return clip;
-
-            const res = await fetch(src, { signal: options.signal, cache: options.reload ? 'no-store' : 'default' });
-            if (!res.ok) throw new Error(`fetch 影片失敗：${src} ${res.status}`);
-            const blob = await res.blob();
+            this.validateVideoExt(url);
+            const blob = await this.withFallback(url, defaultUrl, options, async path => {
+                const res = await fetch(path, { signal: options.signal, cache: options.reload ? 'no-store' : 'default' });
+                if (!res.ok) throw new Error(`fetch 影片失敗：${path} ${res.status}`);
+                return res.blob();
+            });
             if (options.signal?.aborted) throw new Error('資源載入已取消');
-            (clip as { _nativeUrl: string })._nativeUrl = URL.createObjectURL(blob);
+            clip = new VideoClip();
+            clip._nativeUrl = URL.createObjectURL(blob);
             return clip;
         } catch (error) {
             if (clip) this.releaseVideoClip(clip);
@@ -93,11 +96,11 @@ class RemoteMng {
         if (image?.isValid) assetManager.releaseAsset(image);
     }
 
-    private videoExt(url: string): '.webm' | '.mp4' {
+    private validateVideoExt(url: string): void {
         const path = url.split(/[?#]/)[0];
         const dot = path.lastIndexOf('.');
         const ext = dot >= 0 ? path.slice(dot) : '';
-        if (ext === '.webm' || ext === '.mp4') return ext;
+        if (ext === '.webm' || ext === '.mp4') return;
         throw new Error(`[RemoteMng] 不支援的影片副檔名：${url}`);
     }
 }
