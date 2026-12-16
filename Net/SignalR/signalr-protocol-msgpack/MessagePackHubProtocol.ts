@@ -42,27 +42,8 @@ export class MessagePackHubProtocol implements IHubProtocol {
      * @param messagePackOptions MessagePack options passed to @msgpack/msgpack
      */
     constructor(messagePackOptions?: MessagePackOptions) {
-        messagePackOptions = messagePackOptions || {};
-        this._encoder = new Encoder(
-            messagePackOptions.extensionCodec,
-            messagePackOptions.context,
-            messagePackOptions.maxDepth,
-            messagePackOptions.initialBufferSize,
-            messagePackOptions.sortKeys,
-            messagePackOptions.forceFloat32,
-            messagePackOptions.ignoreUndefined,
-            messagePackOptions.forceIntegerToFloat,
-        );
-
-        this._decoder = new Decoder(
-            messagePackOptions.extensionCodec,
-            messagePackOptions.context,
-            messagePackOptions.maxStrLength,
-            messagePackOptions.maxBinLength,
-            messagePackOptions.maxArrayLength,
-            messagePackOptions.maxMapLength,
-            messagePackOptions.maxExtLength,
-        );
+        this._encoder = new Encoder(messagePackOptions);
+        this._decoder = new Decoder(messagePackOptions);
     }
 
     /** Creates an array of HubMessage objects from the specified serialized representation.

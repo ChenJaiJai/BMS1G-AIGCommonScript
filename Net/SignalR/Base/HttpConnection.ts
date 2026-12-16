@@ -13,6 +13,8 @@ import { ServerSentEventsTransport } from "./ServerSentEventsTransport";
 import { Arg, createLogger, getUserAgentHeader, Platform } from "./Utils";
 import { WebSocketTransport } from "./WebSocketTransport";
 
+declare const require: (name: string) => unknown;
+
 /** @private */
 const enum ConnectionState {
     Connecting = "Connecting",
