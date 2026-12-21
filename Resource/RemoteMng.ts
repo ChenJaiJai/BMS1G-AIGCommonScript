@@ -47,11 +47,11 @@ class RemoteMng {
         }
     }
 
-    /** PNG URL → SpriteFrame。第二參數為失敗時的預設 URL。 */
+    /** 依 URL 副檔名載入圖片並轉成 SpriteFrame。第二參數為失敗時的預設 URL。 */
     async loadSpriteFrame(url: string, defaultUrl?: string, options: RemoteLoadOptions = {}): Promise<SpriteFrame> {
         let image: ImageAsset | undefined;
         try {
-            image = await this.load<ImageAsset>(url, '.png', defaultUrl, options);
+            image = await this.load<ImageAsset>(url, this.imageExt(url), defaultUrl, options);
             return SpriteFrame.createWithImage(image);
         } catch (error) {
             if (image) assetManager.releaseAsset(image);
@@ -94,6 +94,12 @@ class RemoteMng {
         assetManager.releaseAsset(sf);
         if (texture?.isValid) assetManager.releaseAsset(texture);
         if (image?.isValid) assetManager.releaseAsset(image);
+    }
+
+    private imageExt(url: string): string {
+        const path = url.split(/[?#]/)[0].toLowerCase();
+        if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return '.jpg';
+        return '.png';
     }
 
     private validateVideoExt(url: string): void {
